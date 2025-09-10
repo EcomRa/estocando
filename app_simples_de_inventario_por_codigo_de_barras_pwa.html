@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inventário Simples – Leitor de Código de Barras</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <style>
+    :root{--gap:12px;--radius:14px;--shadow:0 8px 24px rgba(0,0,0,.08)}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial}
+    body{margin:0;background:#f7f7fb;color:#111}
+    header{position:sticky;top:0;background:#fff;border-bottom:1px solid #eee;z-index:10}
+    .wrap{max-width:1000px;margin:0 auto;padding:16px}
+    h1{font-size:22px;margin:0}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+    .card{background:#fff;border:1px solid #eee;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+    label{font-size:12px;color:#444;display:block;margin-bottom:6px}
+    input,select,button,textarea{width:100%;padding:10px 12px;border:1px solid #ddd;border-radius:10px;background:#fff}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:#6b8afd;box-shadow:0 0 0 3px rgba(107,138,253,.15)}
+    button{cursor:pointer}
+    .primary{background:#111;color:#fff;border-color:#111}
+    .ghost{background:#f1f1f7}
+    #video{width:100%;border-radius:10px;border:1px solid #ddd;background:#000}
+    .row{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--gap)}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #eee;text-align:left;font-size:14px}
+    th{background:#fafafa}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    .tag{display:inline-block;padding:4px 8px;border-radius:999px;background:#eef;border:1px solid #dde;color:#223}
+    .muted{color:#666;font-size:12px}
+    .footerBtns{display:flex;gap:10px;flex-wrap:wrap}
+    @media(max-width:900px){.grid{grid-template-columns:1fr}.row{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <h1>📦 Inventário Simples</h1>
+      <div class="actions">
+        <button id="btnExport" class="primary">Exportar CSV</button>
+        <button id="btnClear" class="ghost">Limpar Lista</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap" style="margin-top:16px">
+    <div class="grid">
+      <section class="card">
+        <h2 style="margin-top:0">Leitor de Código de Barras</h2>
+        <p class="muted">Use a câmera do celular para capturar o código (EAN/UPC). Você também pode digitar manualmente.</p>
+        <div class="row" style="align-items:end">
+          <div>
+            <label for="cameraSelect">Câmera</label>
+            <select id="cameraSelect"></select>
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button id="btnStart" class="primary">Iniciar câmera</button>
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button id="btnStop" class="ghost">Parar câmera</button>
+          </div>
+          <div>
+            <label for="deposito">Depósito (opcional)</label>
+            <input id="deposito" placeholder="Ex.: Matriz" />
+          </div>
+          <div>
+            <label for="dataRef">Data ref.</label>
+            <input id="dataRef" type="date" />
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <video id="video" muted playsinline></video>
+        </div>
+        <p id="scanInfo" class="muted" style="margin:8px 0 0">Aguardando leitura…</p>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0">Lançar item</h2>
+        <div class="row">
+          <div>
+            <label for="sku">SKU (opcional)</label>
+            <input id="sku" placeholder="Seu código interno" />
+          </div>
+          <div>
+            <label for="ean">Código de Barras (EAN/UPC)</label>
+            <input id="ean" placeholder="Escaneie ou digite" />
+          </div>
+          <div>
+            <label for="qtd">Quantidade</label>
+            <input id="qtd" type="number" step="1" min="0" placeholder="0" />
+          </div>
+          <div>
+            <label for="custo">Custo unitário</label>
+            <input id="custo" type="number" step="0.01" min="0" placeholder="0,00" />
+          </div>
+          <div>
+            <label for="obs">Obs (opcional)</label>
+            <input id="obs" placeholder="Lote, validade…" />
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button id="btnAdd" class="primary">Adicionar</button>
+          </div>
+        </div>
+        <p class="muted" style="margin-top:8px">Dica: após escanear, confira quantidade e custo e clique <b>Adicionar</b>. O total é calculado automaticamente.</p>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <h2 style="margin:0">Itens lançados</h2>
+        <span class="tag" id="resumeTag">0 itens • R$ 0,00</span>
+      </div>
+      <div style="overflow:auto;margin-top:10px">
+        <table id="tbl">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>SKU</th>
+              <th>EAN</th>
+              <th>Depósito</th>
+              <th>Qtde</th>
+              <th>Custo Unit.</th>
+              <th>Total</th>
+              <th>Data ref.</th>
+              <th>Obs</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:12px">
+      <h3 style="margin:0 0 6px">Sobre a exportação</h3>
+      <p class="muted">O CSV exportado contém colunas: <b>sku,ean,deposito,quantidade,custo_unit,total,data_ref,obs</b>. 
+      Você pode importar no seu ERP (ex.: Bling) usando a função de <i>importação de saldos</i> e mapear as colunas conforme necessário.</p>
+    </section>
+  </main>
+
+  <!-- ZXing para leitura de códigos de barras no navegador -->
+  <script src="https://unpkg.com/@zxing/library@0.21.3"></script>
+  <script>
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const cameraSelect = $("cameraSelect");
+  const scanInfo = $("scanInfo");
+  const codeReader = new ZXing.BrowserMultiFormatReader();
+  let currentStream = null;
+
+  const LS_KEY = 'inv_items_v1';
+  let items = [];
+
+  function loadLS(){
+    try{ items = JSON.parse(localStorage.getItem(LS_KEY)||'[]'); }catch(e){ items=[] }
+    render();
+  }
+  function saveLS(){ localStorage.setItem(LS_KEY, JSON.stringify(items)); }
+
+  async function listCameras(){
+    const devices = await ZXing.BrowserCodeReader.listVideoInputDevices();
+    cameraSelect.innerHTML = '';
+    devices.forEach((d,i)=>{
+      const opt = document.createElement('option');
+      opt.value = d.deviceId; opt.textContent = d.label || `Câmera ${i+1}`;
+      cameraSelect.appendChild(opt);
+    });
+  }
+
+  async function startCamera(){
+    scanInfo.textContent = 'Iniciando câmera…';
+    try{
+      await stopCamera();
+      const devId = cameraSelect.value || undefined;
+      const hints = new Map();
+      // Prioriza formatos comuns de varejo (EAN-13/UPC/EAN-8/Code128)
+      hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [
+        ZXing.BarcodeFormat.EAN_13,
+        ZXing.BarcodeFormat.EAN_8,
+        ZXing.BarcodeFormat.UPC_A,
+        ZXing.BarcodeFormat.UPC_E,
+        ZXing.BarcodeFormat.CODE_128,
+        ZXing.BarcodeFormat.CODE_39
+      ]);
+      codeReader.hints = hints;
+      const previewConfig = { video: video, deviceId: devId ? { exact: devId } : undefined }; 
+      const controls = await codeReader.decodeFromVideoDevice(devId, video, (result, err) => {
+        if(result){ onScan(result.getText()); }
+      });
+      currentStream = controls;
+      scanInfo.textContent = 'Lendo… aponte para o código de barras';
+    }catch(e){
+      console.error(e);
+      scanInfo.textContent = 'Não foi possível iniciar a câmera: ' + e.message;
+    }
+  }
+  async function stopCamera(){
+    if(currentStream && currentStream.stop){ currentStream.stop(); }
+    currentStream = null;
+    if(video.srcObject){ video.srcObject.getTracks().forEach(t=>t.stop()); video.srcObject=null; }
+    scanInfo.textContent = 'Câmera parada';
+  }
+
+  function onScan(text){
+    $("ean").value = text;
+    // feedback visual
+    scanInfo.textContent = `Código lido: ${text}`;
+    $("qtd").focus();
+  }
+
+  function money(n){
+    return n.toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+  }
+
+  function addItem(){
+    const sku = $("sku").value.trim();
+    const ean = $("ean").value.trim();
+    const qtd = parseFloat($("qtd").value.replace(',', '.')) || 0;
+    const custo = parseFloat($("custo").value.replace(',', '.')) || 0;
+    const deposito = $("deposito").value.trim();
+    const data_ref = $("dataRef").value || new Date().toISOString().slice(0,10);
+    const obs = $("obs").value.trim();
+
+    if(!ean){ alert('Informe/escaneie o código de barras (EAN/UPC).'); return; }
+    if(qtd <= 0){ alert('Quantidade deve ser maior que zero.'); return; }
+
+    const total = +(qtd * custo).toFixed(2);
+    items.push({ sku, ean, deposito, quantidade:qtd, custo_unit:custo, total, data_ref, obs });
+    saveLS();
+    render();
+    // limpa campos rápidos
+    $("qtd").value = ''; $("custo").value=''; $("obs").value='';
+  }
+
+  function render(){
+    const tbody = document.querySelector('#tbl tbody');
+    tbody.innerHTML='';
+    let sum=0;
+    items.forEach((it,idx)=>{
+      sum += it.total || (it.quantidade*it.custo_unit);
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${idx+1}</td>
+        <td>${it.sku||''}</td>
+        <td>${it.ean}</td>
+        <td>${it.deposito||''}</td>
+        <td><input type="number" min="0" step="1" value="${it.quantidade}" data-idx="${idx}" data-field="quantidade" /></td>
+        <td><input type="number" min="0" step="0.01" value="${it.custo_unit}" data-idx="${idx}" data-field="custo_unit" /></td>
+        <td class="totalCell">${money((it.quantidade*it.custo_unit)||0)}</td>
+        <td><input type="date" value="${it.data_ref||''}" data-idx="${idx}" data-field="data_ref" /></td>
+        <td><input value="${it.obs||''}" data-idx="${idx}" data-field="obs" /></td>
+        <td>
+          <button data-idx="${idx}" class="ghost delBtn">Remover</button>
+        </td>`;
+      tbody.appendChild(tr);
+    });
+    $("resumeTag").textContent = `${items.length} itens • ${money(sum||0)}`;
+
+    tbody.querySelectorAll('input').forEach(inp=>{
+      inp.addEventListener('change', (e)=>{
+        const i = +e.target.getAttribute('data-idx');
+        const f = e.target.getAttribute('data-field');
+        let v = e.target.value;
+        if(['quantidade','custo_unit'].includes(f)) v = parseFloat(v);
+        items[i][f] = v;
+        items[i].total = +( (items[i].quantidade||0) * (items[i].custo_unit||0) ).toFixed(2);
+        saveLS();
+        render();
+      });
+    });
+    tbody.querySelectorAll('.delBtn').forEach(btn=>{
+      btn.addEventListener('click', e=>{
+        const i = +e.target.getAttribute('data-idx');
+        items.splice(i,1);
+        saveLS();
+        render();
+      });
+    });
+  }
+
+  function exportCSV(){
+    if(!items.length){ alert('Nenhum item para exportar.'); return; }
+    const cols = ['sku','ean','deposito','quantidade','custo_unit','total','data_ref','obs'];
+    const escape = (s)=>(''+(s??'')).replaceAll('"','""');
+    const lines = [cols.join(',')];
+    items.forEach(it=>{
+      const row = cols.map(c=>`"${escape(it[c])}"`).join(',');
+      lines.push(row);
+    });
+    const blob = new Blob([lines.join('\n')], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `inventario_${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1000);
+  }
+
+  $("btnAdd").addEventListener('click', addItem);
+  $("btnExport").addEventListener('click', exportCSV);
+  $("btnClear").addEventListener('click', ()=>{
+    if(confirm('Limpar todos os itens?')){ items = []; saveLS(); render(); }
+  });
+  $("btnStart").addEventListener('click', startCamera);
+  $("btnStop").addEventListener('click', stopCamera);
+
+  window.addEventListener('load', async ()=>{
+    loadLS();
+    try{ await listCameras(); }catch(e){ console.warn('Sem acesso às câmeras ainda. Será solicitado ao iniciar.'); }
+    // Data padrão hoje
+    $("dataRef").value = new Date().toISOString().slice(0,10);
+  });
+  </script>
+</body>
+</html>
